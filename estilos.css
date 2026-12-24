@@ -234,12 +234,14 @@ tr.kd td{background:var(--sel);font-weight:600}
 .cargando .val,.cargando .datos dd{opacity:.35}
 @media (prefers-reduced-motion:reduce){.dbtn.loading svg{animation:none}}
 @media (max-width:1080px){
-  .hero{grid-template-columns:1fr}.graf{margin-top:0}
+  .hero{grid-template-columns:300px minmax(0,1fr);gap:24px 28px}.graf{margin-top:0}.val{font-size:42px}
+  .datos dt{flex:1 1 auto}.datos dd small{font-size:12.5px;margin-left:6px}
   .grid{grid-template-columns:1fr}.side{border-top:1px solid var(--line-2);margin-top:14px}
   .claves-in{grid-template-columns:repeat(4,minmax(0,1fr))}
   .cl-t{grid-column:1/-1;padding:14px 0 10px;display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline}.cl-t p{margin:0}
   .clave{padding-left:12px;border-top:1px solid var(--dl)}.clave:nth-child(2){border-left:0;padding-left:0}
 }
+@media (max-width:860px){.hero{grid-template-columns:1fr}}
 @media (max-width:680px){
   .wrap{padding-left:16px;padding-right:16px}
   .hdr .nm,.dbtn .tx{display:none}
