@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=5">
+<link rel="stylesheet" href="estilos.css?v=6">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 </head>
 <body class="cargando">
@@ -82,14 +82,16 @@
 <main class="wrap">
   <div class="banner err" id="errBox" role="alert"></div>
 
-  <section class="sec" aria-label="Padrones medibles">
-    <div class="sec-h"><h2>Padrones medibles</h2><span class="cnt">Los últimos 3 de cada cartera</span><span class="sp"></span><span id="medT"></span></div>
+  <section class="medbox" aria-label="Padrones medibles">
+    <div class="medbox-h deep"><h2>Padrones medibles</h2><span class="cnt">Los últimos 3 de cada cartera</span><span class="sp"></span><span id="medT"></span></div>
+    <div class="medbox-b">
     <div class="mcols" id="medC"></div>
     <div class="sec-h dd"><h2 id="medDT">Día por día</h2><span class="sp"></span><div class="ord" id="segMedC" role="group" aria-label="Cartera"></div></div>
     <div class="tblwrap"><table id="medTabla"></table></div><div id="medMas"></div>
+    </div>
   </section>
 
-  <section class="sec sepa" aria-label="Comparación entre meses">
+  <section class="sec" aria-label="Comparación entre meses">
     <div class="sec-h"><h2 id="mT">Mes a mes</h2><span class="sp"></span><span class="leg2" id="mL"></span></div>
     <div class="meses" id="meses"></div>
   </section>
