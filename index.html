@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=4">
+<link rel="stylesheet" href="estilos.css?v=5">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 </head>
 <body class="cargando">
@@ -18,6 +18,13 @@
     <svg class="logo" viewBox="0 0 513 252" width="61" height="30" role="img" aria-label="MG"><path fill="#fff" fill-rule="evenodd" d="M2 160C2 96 2 70 3 71C4 72 6 78 8 83C10 88 12 94 13 97C14 99 15 101 15 102C15 102 16 105 17 109C19 112 22 119 24 126C29 139 38 161 45 180L50 194L65 194C79 194 80 194 81 192C81 191 82 188 83 185C85 182 88 175 90 168C94 158 96 153 106 126C108 120 112 112 114 107C119 94 129 67 130 63C132 58 133 59 133 66C132 70 132 112 131 161L131 250L66 250L2 250L2 160zM160 126L160 2L201 2L242 2L238 5C227 12 217 24 212 36C206 53 206 49 206 124L206 194L209 202C214 223 225 239 241 247L246 250L203 250L160 250L160 126zM319 246C334 237 343 224 348 206C350 199 350 195 351 157L351 116L315 116L278 116L278 129L278 142L300 142L322 142L323 162C323 194 320 206 310 216C290 235 253 230 242 207C236 195 236 194 236 126C236 67 236 62 238 55C244 32 255 24 278 24C302 24 315 36 319 60C320 64 320 68 321 69C321 70 325 70 335 70L349 70L349 65C349 40 331 9 313 3C312 2 356 2 411 2L511 2L511 126L511 250L412 250L313 250L319 246zM64 156C64 155 62 150 60 145C58 140 56 133 55 130C53 126 50 119 48 112C43 100 29 64 26 59C24 55 19 41 16 34C15 31 14 28 13 27C12 26 10 20 8 15C6 9 4 4 3 3C3 2 16 2 65 2C125 2 128 2 127 4C127 5 125 8 124 10C124 12 122 17 120 21C118 25 115 33 112 40C110 46 107 52 107 52C107 53 105 57 103 62C102 66 99 72 98 74C97 77 96 80 95 82C95 83 93 86 92 90C90 93 88 98 87 100C87 102 85 106 84 109C83 111 81 115 80 119C77 128 70 146 68 152C66 159 65 159 64 156z"/></svg>
     <div class="nm"><b>Mansilla Garzón &amp; Asociados</b>Tablero de cobranzas</div>
     <div class="live ld" id="live" role="status"><i></i><span id="liveTxt">Conectando con la planilla</span></div>
+    <details class="menu" id="menuExp">
+      <summary class="dbtn">Exportar</summary>
+      <div class="menu-pop">
+        <button id="expClasico"><b>Excel de pagos</b><small>El mismo formato de siempre (DNI, empresa, fecha, monto, cuenta, abogado)</small></button>
+        <button id="expCompleto"><b>Excel con detalle completo</b><small>Suma gestor, padrón, riesgo, fecha de imputación y estado</small></button>
+      </div>
+    </details>
     <button class="dbtn" id="btnRef" title="Volver a leer la planilla" aria-label="Actualizar">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
       <span class="tx">Actualizar</span>
@@ -36,17 +43,13 @@
       <button class="step" id="stepNext" aria-label="Período siguiente" title="Período siguiente">›</button>
     </div>
     <div class="sp"></div>
+    <div class="tabs" id="segMed" role="group" aria-label="Padrones que se cuentan">
+      <button data-d="">Todos los padrones</button><button data-d="1" title="Solo los últimos 3 padrones de cada cartera, en todo el tablero">Medibles</button>
+    </div>
     <div class="tabs" id="segModo" role="group" aria-label="Fecha que se toma">
       <button data-m="imp" title="Cuenta cada pago el día en que se imputó">Por imputación</button>
       <button data-m="transf" title="Cuenta cada pago el día en que se transfirió">Por transferencia</button>
     </div>
-    <details class="menu" id="menuExp">
-      <summary class="dbtn">Exportar</summary>
-      <div class="menu-pop">
-        <button id="expClasico"><b>Excel de pagos</b><small>El mismo formato de siempre (DNI, empresa, fecha, monto, cuenta, abogado)</small></button>
-        <button id="expCompleto"><b>Excel con detalle completo</b><small>Suma gestor, padrón, riesgo, fecha de imputación y estado</small></button>
-      </div>
-    </details>
   </div>
 </div>
 
@@ -79,7 +82,14 @@
 <main class="wrap">
   <div class="banner err" id="errBox" role="alert"></div>
 
-  <section class="sec" aria-label="Comparación entre meses">
+  <section class="sec" aria-label="Padrones medibles">
+    <div class="sec-h"><h2>Padrones medibles</h2><span class="cnt">Los últimos 3 de cada cartera</span><span class="sp"></span><span id="medT"></span></div>
+    <div class="mcols" id="medC"></div>
+    <div class="sec-h dd"><h2 id="medDT">Día por día</h2><span class="sp"></span><div class="ord" id="segMedC" role="group" aria-label="Cartera"></div></div>
+    <div class="tblwrap"><table id="medTabla"></table></div><div id="medMas"></div>
+  </section>
+
+  <section class="sec sepa" aria-label="Comparación entre meses">
     <div class="sec-h"><h2 id="mT">Mes a mes</h2><span class="sp"></span><span class="leg2" id="mL"></span></div>
     <div class="meses" id="meses"></div>
   </section>
@@ -119,6 +129,6 @@
   <div class="dlg-h"><h2 id="dlgT"></h2><button id="dlgX" aria-label="Cerrar">×</button></div>
   <div class="dlg-b" id="dlgB"></div>
 </dialog>
-<script src="tablero.js?v=4"></script>
+<script src="tablero.js?v=5"></script>
 </body>
 </html>
