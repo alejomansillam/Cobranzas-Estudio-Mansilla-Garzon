@@ -14,6 +14,9 @@ var FECHAS_CLAVE=[5,10,15,20];
 // La planilla tiene cobros completos desde esta fecha: no se compara contra nada anterior.
 var DATOS_DESDE='2026-01-01';
 
+// Padrones medibles: los últimos N de cada cartera.
+var MEDIBLES_N=3;
+
 // Feriados (AAAA-MM-DD). Solo se usan para aclarar por qué un día no tuvo cobros.
 var FERIADOS={};
 ['2025-12-08','2025-12-25',
@@ -160,7 +163,7 @@ function procesar(text){
     gestorNombre[k]=(best===best.toUpperCase()&&best.length<=3)?best:titulo(best.toLowerCase());
   });
   Q.raros=out.filter(function(o){ return o.gk&&cnt[o.gk]<=3; });
-  datos=out; calidad=Q;
+  datos=out; calidad=Q; armarPadrones();
 }
 function nomGestor(k){ return k?(gestorNombre[k]||k):'Sin gestor'; }
 function nomCartera(k){ return k?(CARTERAS[k]?k+' · '+CARTERAS[k]:k):'Sin cartera'; }
@@ -195,8 +198,8 @@ function setLive(c,t){ $('live').className='live '+c; $('liveTxt').textContent=t
 /* =====================================================================
    Estado (se guarda en la URL para poder compartir la vista)
    ===================================================================== */
-var S={ p:'hoy', desde:'', hasta:'', m:'imp', c:'', r:'', pad:'', g:'' };
-var UI={ gSort:'t', gDir:-1, gTodo:false, pTodo:false, pOrd:'fecha', vista:'dia', dSort:'f', dDir:-1, dLim:50 };
+var S={ p:'hoy', desde:'', hasta:'', m:'imp', c:'', r:'', pad:'', g:'', med:'' };
+var UI={ gSort:'t', gDir:-1, gTodo:false, pTodo:false, pOrd:'fecha', vista:'dia', medC:'', medTodo:false, dSort:'f', dDir:-1, dLim:50 };
 
 function rangoDe(p){
   var t=hoy(), d=dt(t);
@@ -219,14 +222,14 @@ function leerHash(){
   if(q.get('p')) S.p=q.get('p');
   if(q.get('d')&&q.get('h')){ S.p='x'; S.desde=q.get('d'); S.hasta=q.get('h'); }
   if(q.get('m')==='transf') S.m='transf';
-  S.c=q.get('c')||''; S.r=q.get('r')||''; S.pad=q.get('pad')||''; S.g=q.get('g')||'';
+  S.c=q.get('c')||''; S.r=q.get('r')||''; S.pad=q.get('pad')||''; S.g=q.get('g')||''; S.med=q.get('med')?'1':'';
   if(!rangoDe(S.p)&&!(S.desde&&S.hasta)) S.p='hoy';
 }
 function escribirHash(){
   var q=new URLSearchParams();
   if(rangoDe(S.p)){ if(S.p!=='hoy') q.set('p',S.p); } else { q.set('d',S.desde); q.set('h',S.hasta); }
   if(S.m!=='imp') q.set('m',S.m);
-  if(S.c) q.set('c',S.c); if(S.r) q.set('r',S.r); if(S.pad) q.set('pad',S.pad); if(S.g) q.set('g',S.g);
+  if(S.c) q.set('c',S.c); if(S.r) q.set('r',S.r); if(S.pad) q.set('pad',S.pad); if(S.g) q.set('g',S.g); if(S.med) q.set('med','1');
   var h=q.toString();
   history.replaceState(null,'',h?'#'+h:location.pathname+location.search);
 }
@@ -253,9 +256,33 @@ function pasa(r,menos){
   if(menos!=='g'&&S.g&&(r.gk||'-')!==S.g) return false;
   return true;
 }
+/* ---------- Padrones medibles ---------- */
+var PADRONES={};   // cartera -> fechas de padrón válidas, de la más nueva a la más vieja
+// Una fecha vale como padrón de una cartera si no es una carga suelta: tiene que ser de esa cartera
+// (20% o más de los pagos con esa fecha) y pesar frente al padrón principal de ese mes (5% o más).
+function armarPadrones(){
+  var n={}, porFecha={}, mesMax={};
+  datos.forEach(function(r){
+    if(!r.ab||!/^\d{4}-/.test(r.pad)) return;
+    (n[r.ab]=n[r.ab]||{})[r.pad]=(n[r.ab][r.pad]||0)+1; porFecha[r.pad]=(porFecha[r.pad]||0)+1;
+  });
+  PADRONES={};
+  Object.keys(n).sort().forEach(function(c){
+    var fs=Object.keys(n[c]).filter(function(f){ return n[c][f]>=porFecha[f]*.2; });
+    mesMax={}; fs.forEach(function(f){ var m=f.slice(0,7); mesMax[m]=Math.max(mesMax[m]||0,n[c][f]); });
+    fs=fs.filter(function(f){ return n[c][f]>=mesMax[f.slice(0,7)]*.05; }).sort().reverse();
+    if(fs.length) PADRONES[c]=fs;
+  });
+}
+// Los medibles a una fecha: así noviembre se compara con los que eran medibles en noviembre.
+function mediblesDe(c,ref){ return (PADRONES[c]||[]).filter(function(f){ return f<=ref; }).slice(0,MEDIBLES_N); }
+function conjuntoMedible(ref){
+  var m={}; Object.keys(PADRONES).forEach(function(c){ mediblesDe(c,ref).forEach(function(f){ m[c+'|'+f]=1; }); });
+  return m;
+}
 function filas(a,b,menos){
-  var t=hoy(),out=[];
-  for(var i=0;i<datos.length;i++){ var r=datos[i]; if(enPeriodo(r,a,b,t)&&pasa(r,menos)) out.push(r); }
+  var t=hoy(),out=[],M=S.med?conjuntoMedible(b):null;
+  for(var i=0;i<datos.length;i++){ var r=datos[i]; if(enPeriodo(r,a,b,t)&&pasa(r,menos)&&(!M||M[r.ab+'|'+r.pad])) out.push(r); }
   return out;
 }
 function agrupar(rs,fk){
@@ -291,24 +318,28 @@ function periodoAnterior(a,b){
     sinDatos:pa<DATOS_DESDE, ajuste:a===b&&dt(pa).getDate()!==dt(a).getDate()};
 }
 // Totales por día con los filtros aplicados: lo usan el resumen, el gráfico y las fechas fuertes.
-var DIA={};
-function indexarDias(t){
-  DIA={};
+// Con "Medibles" activo hay un índice por cada juego de padrones (ref = fecha a la que se miran).
+var INDICES={};
+function indice(ref){
+  var M=S.med?conjuntoMedible(ref):null, k=M?Object.keys(M).join():'';
+  if(INDICES[k]) return INDICES[k];
+  var D=INDICES[k]={}, t=hoy();
   for(var i=0;i<datos.length;i++){
-    var r=datos[i]; if(!pasa(r,null)) continue;
+    var r=datos[i]; if(!pasa(r,null)||(M&&!M[r.ab+'|'+r.pad])) continue;
     var f=fechaRef(r,t); if(!f) continue;
-    var o=DIA[f]||(DIA[f]={c:0,p:0,n:0});
+    var o=D[f]||(D[f]={c:0,p:0,n:0});
     if(r.pend) o.p+=r.monto; else o.c+=r.monto;
     o.n++;
   }
+  return D;
 }
-function tot(a,b){
-  var s={t:0,c:0,p:0,n:0};
-  Object.keys(DIA).forEach(function(f){ if(f>=a&&f<=(b||a)){ var o=DIA[f]; s.c+=o.c; s.p+=o.p; s.n+=o.n; } });
+function tot(a,b,ref){
+  var s={t:0,c:0,p:0,n:0}, D=indice(ref||b||a);
+  Object.keys(D).forEach(function(f){ if(f>=a&&f<=(b||a)){ var o=D[f]; s.c+=o.c; s.p+=o.p; s.n+=o.n; } });
   s.t=s.c+s.p; return s;
 }
-function siguienteConCobros(f,t){
-  for(var i=1;i<=5;i++){ var x=addDias(f,i); if(x>t) return null; var v=tot(x).t; if(v>0) return {f:x,t:v}; }
+function siguienteConCobros(f,t,ref){
+  for(var i=1;i<=5;i++){ var x=addDias(f,i); if(x>t) return null; var v=tot(x,x,ref).t; if(v>0) return {f:x,t:v}; }
   return null;
 }
 function diaSem(f,largo){ return FERIADOS[f]?'feriado':fmtFecha(f,{weekday:largo?'long':'short'}).replace('.',''); }
@@ -332,20 +363,21 @@ function etiquetaRango(a,b,corta){
    Render
    ===================================================================== */
 var CMP=null;   // período de comparación vigente
-function marcar(id,k,v){ [].forEach.call($(id).children,function(x){ x.setAttribute('aria-pressed',String(x.dataset[k]===v)); }); }
+function marcar(id,k,v){ if($(id)) [].forEach.call($(id).children,function(x){ x.setAttribute('aria-pressed',String(x.dataset[k]===v)); }); }
 function render(){
   var R=rango(), a=R[0], b=R[1], t=hoy();
-  marcar('segPeriodo','p',S.p); marcar('segModo','m',S.m); marcar('segPad','o',UI.pOrd); marcar('segVista','v',UI.vista);
+  marcar('segPeriodo','p',S.p); marcar('segModo','m',S.m); marcar('segPad','o',UI.pOrd); marcar('segVista','v',UI.vista); marcar('segMed','d',S.med);
   $('fDesde').value=a; $('fHasta').value=b;
   renderCtx(a,b);
   if(!cargadoAlguna) return;
   document.body.classList.remove('cargando');
-  indexarDias(t);
+  INDICES={};
   CMP=periodoAnterior(a,b); CMP.abierto=a===b&&a===t;
   var rs=filas(a,b,null);
   renderResumen(a,b,t,rs);
   renderChart(a,b,t);
   renderClaves(a,b,t);
+  renderMedibles(a,b,t);
   renderMeses(b,t);
   renderGestores(a,b);
   renderCarteras(a,b);
@@ -360,6 +392,7 @@ function render(){
 function renderCtx(a,b){
   var tit=etiquetaRango(a,b,false), chips=[];
   var h='<h1>'+esc((S.m==='imp'?'Imputado ':'Transferido ')+(a===b?(a===hoy()?'hoy, '+etiquetaRango(a,b,false):'el '+tit):'del '+tit).replace(/^del ([a-z]+ de \d{4})$/,'en $1'))+'</h1>';
+  if(S.med) chips.push(['med','Padrones medibles']);
   if(S.c) chips.push(['c','Cartera '+nomCartera(S.c==='-'?'':S.c)]);
   if(S.r) chips.push(['r','Riesgo '+NOM_RIESGO[S.r].toLowerCase()]);
   if(S.pad) chips.push(['pad','Padrón '+nomPadron(S.pad==='-'?'':S.pad)]);
@@ -375,14 +408,14 @@ function textoComparacion(a,b,t,v,pv){
   if(P.sinDatos) return 'Sin comparación: la planilla tiene cobros completos recién desde '+fmtFecha(DATOS_DESDE,{month:'long',year:'numeric'})+'.';
   var sg;
   if(a===b&&pv<=0){
-    sg=siguienteConCobros(P.a,t);
+    sg=siguienteConCobros(P.a,t,P.b);
     return mayus(P.txt)+' no tuvo cobros'+(S.m==='imp'?' imputados':'')+(sg?'. El siguiente con cobros fue el '+fmtFecha(sg.f,{weekday:'long',day:'numeric'})+', con '+pesosC(sg.t):'')+'.'+nota;
   }
   if(pv<=0) return 'No hubo cobros en '+esc(P.txt)+' para comparar.';
   if(a>t) return mayus(P.txt)+' se cobraron '+pesosC(pv)+'.'+nota;
   if(P.abierto&&v<pv) return '<div class="avance"><i style="width:'+(v/pv*100)+'%"></i></div>El día sigue abierto: va '+pct(v,pv)+'% de lo cobrado '+P.txt+' ('+pesosC(pv)+'). Faltan '+pesosC(pv-v)+' para igualarlo.'+nota;
   if(a===b&&v<=0){
-    sg=siguienteConCobros(a,t);
+    sg=siguienteConCobros(a,t,b);
     return 'Sin cobros este '+diaSem(a,true)+'. '+mayus(P.txt)+' se cobraron '+pesosC(pv)+(sg?'. Acá el siguiente día con cobros fue el '+fmtFecha(sg.f,{weekday:'long',day:'numeric'})+', con '+pesosC(sg.t):'')+'.'+nota;
   }
   return '<span class="pc '+(v>=pv?'up':'down')+'">'+pctTxt(v,pv)+' <small>'+pesosC(Math.abs(v-pv))+(v>=pv?' más':' menos')+'</small></span>contra '+(a===b?'':/^\d/.test(P.txt)?'lo cobrado del ':'')+esc(P.txt)+' ('+pesosC(pv)+').'+nota;
@@ -401,12 +434,12 @@ function renderResumen(a,b,t,rs){
   fila('Gestores con cobros',nf0.format(Object.keys(gs).length));
   var ini=b.slice(0,8)+'01', dia=dt(b).getDate(), pini=masMeses(ini,-1), pmes=fmtFecha(pini,{month:'long'});
   if(a===b&&dia>1&&b<=t){
-    var m=tot(ini,b).t, pm=tot(pini,masMeses(b,-1)).t;
+    var m=tot(ini,b,b).t, pm=tot(pini,masMeses(b,-1)).t;
     fila('Mes, del 1 al '+dia,pesosC(m),pini<DATOS_DESDE?'':dlt(m,pm,'small'));
   } else if(a===ini&&b===t&&dia>5&&!esFinMes(b)&&pini>=DATOS_DESDE){
     // Lo cobrado hasta ayer, escalado por lo que el mes anterior sumó después de esa misma fecha.
-    var ay=addDias(t,-1), pd=dt(pini), pf=iso(finMes(pd.getFullYear(),pd.getMonth())), base=tot(pini,masMeses(ay,-1)).t;
-    if(base>0){ fila('Cierre estimado',pesosC(tot(ini,ay).t*tot(pini,pf).t/base)); h+='<p>Si el resto del mes rinde como '+pmes+'.</p>'; }
+    var ay=addDias(t,-1), pd=dt(pini), pf=iso(finMes(pd.getFullYear(),pd.getMonth())), rp=masMeses(b,-1), base=tot(pini,masMeses(ay,-1),rp).t;
+    if(base>0){ fila('Cierre estimado',pesosC(tot(ini,ay,b).t*tot(pini,pf,rp).t/base)); h+='<p>Si el resto del mes rinde como '+pmes+'.</p>'; }
   }
   $('datosL').innerHTML=h;
 }
@@ -439,11 +472,11 @@ function niceMax(v){
   return (m<=1?1:m<=1.2?1.2:m<=1.6?1.6:m<=2?2:m<=2.4?2.4:m<=3?3:m<=4?4:m<=5?5:m<=6?6:m<=8?8:10)*e;
 }
 function renderChart(a,b,t){
-  var B=armarBuckets(a,b,t), bs=B.bs, el=$('chart'), i, ac=0, ap=0;
+  var B=armarBuckets(a,b,t), refP=B.modo==='mes'?masMeses(b,-1):CMP.b, bs=B.bs, el=$('chart'), i, ac=0, ap=0;
   var acum=UI.vista==='acum'&&B.modo==='mes';
   chartModo=B.modo;
   bs.forEach(function(x){
-    var v=x.a?tot(x.a,x.b):{c:0,p:0,n:0,t:0}, p=x.pa?tot(x.pa,x.pb):{t:0,n:0};
+    var v=x.a?tot(x.a,x.b,b):{c:0,p:0,n:0,t:0}, p=x.pa?tot(x.pa,x.pb,refP):{t:0,n:0};
     x.c=v.c; x.p=v.p; x.n=v.n; x.t=v.t; x.pt=p.t; x.pn=p.n; x.fut=!x.a||x.a>t;
     ac+=x.t; ap+=x.pt; x.ac=ac; x.ap=ap;
   });
@@ -493,7 +526,7 @@ function renderChart(a,b,t){
   });
   var cada=Math.ceil(bs.length/(W<520?6:B.modo==='semana'?10:31));
   bs.forEach(function(x,j){
-    var uno=x.sel&&a===b, ver=B.modo==='mes'&&cada>1?(x.clave||x.d===1||x.d===25||x.d===30||uno):j%cada===0;
+    var uno=x.sel&&a===b, ver=B.modo==='mes'&&cada>1?(x.clave||x.d===1||((x.d===25||x.d===30)&&!(a===b&&Math.abs(dt(b).getDate()-x.d)===1))||uno):j%cada===0;
     if(ver) s+='<text x="'+X(j)+'" y="'+(H-8)+'" text-anchor="middle"'+(x.clave||uno?' class="on"':'')+'>'+esc(x.lab)+'</text>';
     if(uno) s+='<rect x="'+(X(j)-gw/2)+'" y="'+(H-3)+'" width="'+gw+'" height="3" fill="var(--cur)"/>';
     s+='<rect class="hit" data-b="'+j+'" x="'+(ml+band*j)+'" y="'+mt+'" width="'+band+'" height="'+(ih+mb)+'" fill="transparent"/>';
@@ -528,23 +561,76 @@ function abrirTabla(){
 /* ---------- Fechas fuertes ---------- */
 function renderClaves(a,b,t){
   var pre=b.slice(0,8), pi=masMeses(pre+'01',-1), hay=pi>=DATOS_DESDE, pm=fmtFecha(pi,{month:'long'}), pc=fmtFecha(pi,{month:'short'}).replace('.','');
-  var h='<div class="cl-t"><h2>Fechas fuertes</h2><p>'+mayus(fmtFecha(b,{month:'long'}))+(hay?' contra '+pm+', el mismo día.':'.')+'</p></div>';
+  var rp=masMeses(b,-1), h='<div class="cl-t"><h2>Fechas fuertes</h2><p>'+mayus(fmtFecha(b,{month:'long'}))+(hay?' contra '+pm+', el mismo día.':'.')+'</p></div>';
   FECHAS_CLAVE.forEach(function(d){
-    var f=pre+p2(d), pf=masMeses(f,-1), v=tot(f).t, pv=hay?tot(pf).t:0, fut=f>t, sg, x='';
+    var f=pre+p2(d), pf=masMeses(f,-1), v=tot(f,f,b).t, pv=hay?tot(pf,pf,rp).t:0, fut=f>t, sg, x='';
     var ref=diaSem(pf)+' '+d+' '+pc;
     if(hay){
       if(pv>0) x+='<p>'+esc(ref)+': '+pesosC(pv)+'</p>';
-      else { sg=siguienteConCobros(pf,t); x+='<p>'+esc(ref)+': sin cobros'+(sg?'. '+mayus(esc(diaSem(sg.f)))+' '+dt(sg.f).getDate()+': '+pesosC(sg.t):'')+'</p>'; }
+      else { sg=siguienteConCobros(pf,t,rp); x+='<p>'+esc(ref)+': sin cobros'+(sg?'. '+mayus(esc(diaSem(sg.f)))+' '+dt(sg.f).getDate()+': '+pesosC(sg.t):'')+'</p>'; }
     }
     var val;
     if(fut) val='Todavía no llegó';
     else if(v>0) val=pesosC(v)+(f===t&&v<pv?' <small>va '+pct(v,pv)+'%</small>':dlt(v,pv,'small'));
-    else { val='Sin cobros'; sg=siguienteConCobros(f,t); if(sg) x='<p>'+mayus(esc(diaSem(sg.f)))+' '+dt(sg.f).getDate()+': '+pesosC(sg.t)+'</p>'+x; }
-    if(!fut&&hay){ var ac=tot(pre+'01',f).t, ap=tot(pi,pf).t; if(ac>0&&ap>0) x+='<p>Del 1 al '+d+': '+dlt(ac,ap)+'</p>'; }
+    else { val='Sin cobros'; sg=siguienteConCobros(f,t,b); if(sg) x='<p>'+mayus(esc(diaSem(sg.f)))+' '+dt(sg.f).getDate()+': '+pesosC(sg.t)+'</p>'+x; }
+    if(!fut&&hay){ var ac=tot(pre+'01',f,b).t, ap=tot(pi,pf,rp).t; if(ac>0&&ap>0) x+='<p>Del 1 al '+d+': '+dlt(ac,ap)+'</p>'; }
     var tag=fut?'div':'button';
     h+='<'+tag+' class="clave'+(fut?' fut':'')+(a===b&&a===f?' on':'')+'"'+(fut?'':' data-dia="'+f+'" title="Ver los cobros de ese día"')+'><span class="d">'+d+'<small>'+esc(diaSem(f))+'</small></span><span><span class="v">'+val+'</span>'+x.replace(/<p>/g,'<p class="num">')+'</span></'+tag+'>';
   });
   $('claves').innerHTML=h;
+}
+
+/* ---------- Sección de padrones medibles ---------- */
+function renderMedibles(a,b,t){
+  if(!$('medC')) return;
+  // Respeta los filtros de gestor y riesgo; cartera y padrón los maneja la propia sección.
+  function va(r){ return (!S.g||(r.gk||'-')===S.g)&&(!S.r||r.rie===S.r); }
+  var cs=Object.keys(PADRONES).sort(function(x,y){ return (CARTERAS[y]?1:0)-(CARTERAS[x]?1:0)||(x<y?-1:1); }), sel=S.c&&PADRONES[S.c]?S.c:UI.medC, lista={}, listaP={};
+  if(sel&&!PADRONES[sel]) sel='';
+  cs.forEach(function(c){ lista[c]=mediblesDe(c,b); listaP[c]=mediblesDe(c,CMP.b); });
+  var ini=b.slice(0,8)+'01', tope=b>t?t:b, d1=a!==b&&diffDias(a,b)<=45?a:ini, enRango=d1===a&&a!==b;
+  var T={}, P={}, Z={}, D={};
+  cs.forEach(function(c){ T[c]={t:0,n:0,m:0,mn:0,p:{}}; P[c]=0; Z[c]={}; });
+  datos.forEach(function(r){
+    if(!T[r.ab]||!va(r)) return;
+    var f=fechaRef(r,t); if(!f) return;
+    var c=r.ab, esM=lista[c].indexOf(r.pad)>=0;
+    if(esM&&f<=tope) Z[c][r.pad]=(Z[c][r.pad]||0)+r.monto;
+    if(f>=a&&f<=b){ var o=T[c]; o.t+=r.monto; o.n++; if(esM){ o.m+=r.monto; o.mn++; var q=o.p[r.pad]||(o.p[r.pad]={t:0,n:0}); q.t+=r.monto; q.n++; } }
+    if(!CMP.sinDatos&&f>=CMP.a&&f<=CMP.b&&listaP[c].indexOf(r.pad)>=0) P[c]+=r.monto;
+    if(f>=d1&&f<=tope&&(!sel||sel===c)){
+      var x=D[f]||(D[f]={}), k=!esM?'otros':sel?r.pad:c;
+      x[k]=(x[k]||0)+r.monto; x.tot=(x.tot||0)+r.monto; if(esM) x.med=(x.med||0)+r.monto;
+    }
+  });
+  var tm=0, tp=0, tt=0; cs.forEach(function(c){ tm+=T[c].m; tp+=P[c]; tt+=T[c].t; });
+  $('medT').innerHTML='<b class="num">'+pesos(tm)+'</b> '+(CMP.abierto?'':dlt(tm,tp))+' <span class="cnt">'+pct(tm,tt)+'% de lo cobrado '+esc(a===b?(a===t?'hoy':'ese día'):'en el período')+'</span>';
+  $('medC').innerHTML=cs.map(function(c){
+    var o=T[c], max=Math.max.apply(null,lista[c].map(function(f){ return (o.p[f]||{t:0}).t; }).concat([1]));
+    return '<div class="mcol"><div class="mcol-h"><h3>'+esc(c)+(CARTERAS[c]?' <small>'+esc(CARTERAS[c])+'</small>':'')+'</h3><span class="am num">'+pesos(o.m)+(CMP.abierto?'':dlt(o.m,P[c],'small'))+'</span></div>'
+      +'<p class="num">'+nf0.format(o.mn)+' pagos, '+pct(o.m,o.t)+'% de lo cobrado en la cartera</p>'
+      +lista[c].map(function(f){
+        var q=o.p[f]||{t:0,n:0}, on=S.c===c&&S.pad===f;
+        return '<button class="row'+(on?' on':'')+'" data-mp="'+esc(c+'|'+f)+'" aria-pressed="'+on+'" title="Filtrar todo el tablero por este padrón"><span class="nm num">'+fCorta(f)+'</span><span class="am num">'+pesos(q.t)+'</span>'
+          +'<span class="mt"><span class="track"><i style="width:'+(q.t/max*100)+'%"></i></span><span class="num">'+nf0.format(q.n)+(q.n===1?' pago':' pagos')+', acumula '+pesosC(Z[c][f]||0)+'</span></span></button>';
+      }).join('')+'</div>';
+  }).join('');
+
+  // Día por día
+  var cols=sel?lista[sel]:cs;
+  $('segMedC').innerHTML='<button data-mc="" aria-pressed="'+(!sel)+'">Todas</button>'+cs.map(function(c){ return '<button data-mc="'+esc(c)+'" aria-pressed="'+(sel===c)+'">'+esc(c)+'</button>'; }).join('');
+  $('medDT').textContent='Medibles día por día, '+(enRango?etiquetaRango(a,tope,true):fmtFecha(b,{month:'long'}));
+  var ds=[], x; for(x=tope;x>=d1;x=addDias(x,-1)) ds.push(x);
+  function cel(v,cl){ return '<td class="num'+(cl?' '+cl:'')+'">'+(v?pesos(v):'<span class="nn">—</span>')+'</td>'; }
+  function linea(nom,o,cl,at){ return '<tr class="'+(cl||'')+'"'+(at||'')+'><td class="l">'+nom+'</td>'+cols.map(function(k){ return cel(o[k]); }).join('')+cel(o.med,'fu')+cel(o.otros,'hide-s')+cel(o.tot,'hide-s')+'</tr>'; }
+  var S0={}; ds.forEach(function(f){ var o=D[f]||{}; Object.keys(o).forEach(function(k){ S0[k]=(S0[k]||0)+o[k]; }); });
+  var h='<thead><tr><th class="l">Fecha</th>'+cols.map(function(k){ return '<th>'+(sel?'Padrón '+fCorta(k).slice(0,5):esc(k))+'</th>'; }).join('')+'<th>Total medibles</th><th class="hide-s">Otros padrones</th><th class="hide-s">Total cobrado</th></tr></thead><tbody>'+linea('Total',S0,'tt');
+  var lim=UI.medTodo?ds.length:10;
+  ds.slice(0,lim).forEach(function(f){
+    h+=linea(esc(fmtFecha(f,{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'')),D[f]||{},'pick'+(FECHAS_CLAVE.indexOf(dt(f).getDate())>=0?' kd':'')+(a===b&&f===a?' on':''),' tabindex="0" data-dia="'+f+'"');
+  });
+  $('medTabla').innerHTML=ds.length?h+'</tbody>':'<tbody><tr><td class="l"><div class="empty">Ese período todavía no empezó.</div></td></tr></tbody>';
+  $('medMas').innerHTML=ds.length>10?'<button class="more" id="medToggle">'+(UI.medTodo?'Ver solo los últimos 10 días':'Ver los '+ds.length+' días')+'</button>':'';
 }
 
 /* ---------- Mes a mes, al mismo día ---------- */
@@ -553,7 +639,7 @@ function renderMeses(b,t){
   for(i=11;i>=0;i--){
     var x=masMeses(ini,-i); if(x<DATOS_DESDE) continue;
     var d=dt(x), f=iso(finMes(d.getFullYear(),d.getMonth())), c=fin?f:masMeses(b,-i);
-    ms.push({a:x,f:f,v:tot(x,c).t,r:c<f&&c<t?tot(addDias(c,1),f).t:0,on:i===0});
+    ms.push({a:x,f:f,v:tot(x,c,c).t,r:c<f&&c<t?tot(addDias(c,1),f,c).t:0,on:i===0});
   }
   var max=Math.max.apply(null,ms.map(function(m){ return m.v+m.r; }).concat([1])), resto=ms.some(function(m){ return m.r>0; });
   $('mT').textContent=fin?'Mes a mes, completos':'Del 1 al '+dia+' de cada mes';
@@ -760,11 +846,15 @@ document.addEventListener('click',function(e){
   if((x=t.closest('#segPeriodo button'))) return set({p:x.dataset.p});
   if((x=t.closest('#segModo button'))) return set({m:x.dataset.m});
   if((x=t.closest('#segVista button'))){ UI.vista=x.dataset.v; try{ localStorage.setItem('mg_vista',UI.vista); }catch(_){} return render(); }
+  if((x=t.closest('#segMed button'))) return set({med:x.dataset.d});
+  if((x=t.closest('[data-mc]'))){ UI.medC=x.dataset.mc; return S.c&&S.c!==UI.medC?set({c:'',pad:''}):render(); }
+  if((x=t.closest('[data-mp]'))){ var mp=x.dataset.mp.split('|'); return S.c===mp[0]&&S.pad===mp[1]?set({c:'',pad:''}):set({c:mp[0],pad:mp[1]}); }
+  if(t.closest('#medToggle')){ UI.medTodo=!UI.medTodo; return render(); }
   if((x=t.closest('[data-dia]'))) return set({p:'x',desde:x.dataset.dia,hasta:x.dataset.dia});
   if((x=t.closest('[data-mes]'))){ var md=dt(x.dataset.mes), mf=iso(finMes(md.getFullYear(),md.getMonth())); return x.dataset.mes.slice(0,7)===hoy().slice(0,7)?set({p:'mes'}):set({p:'x',desde:x.dataset.mes,hasta:mf}); }
   if(t.closest('#btnTabla')) return cargadoAlguna&&abrirTabla();
   if((x=t.closest('#segPad button'))){ UI.pOrd=x.dataset.o; UI.pTodo=false; return render(); }
-  if((x=t.closest('[data-quitar]'))){ var d=x.dataset.quitar; return set(d==='*'?{c:'',r:'',pad:'',g:''}:(function(){ var o={}; o[d]=''; return o; })()); }
+  if((x=t.closest('[data-quitar]'))){ var d=x.dataset.quitar; return set(d==='*'?{c:'',r:'',pad:'',g:'',med:''}:(function(){ var o={}; o[d]=''; return o; })()); }
   if((x=t.closest('.row[data-dim]'))) return toggle(x.dataset.dim,x.dataset.k);
   if((x=t.closest('[data-gsort]'))){ var k=x.dataset.gsort; if(UI.gSort===k) UI.gDir=-UI.gDir; else { UI.gSort=k; UI.gDir=k==='nom'?1:-1; } return render(); }
   if((x=t.closest('[data-dsort]'))){ var k2=x.dataset.dsort; if(UI.dSort===k2) UI.dDir=-UI.dDir; else { UI.dSort=k2; UI.dDir=(k2==='dni'||k2==='g')?1:-1; } return render(); }
@@ -783,7 +873,7 @@ document.addEventListener('click',function(e){
   if(!t.closest('#menuExp')) $('menuExp').open=false;
 });
 document.addEventListener('keydown',function(e){
-  if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('tr[data-g]')){ e.preventDefault(); toggle('g',e.target.dataset.g); }
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('tr.pick')){ e.preventDefault(); e.target.click(); }
 });
 ['fDesde','fHasta'].forEach(function(id){
   $(id).addEventListener('change',function(){
